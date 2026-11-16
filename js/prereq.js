@@ -23,8 +23,6 @@
   const HEAD = 34;
   const YEAR_GAP = 40; // extra space between years
   const MAX_ROWS = 16; // longer columns are split in two or more
-  const LOOSE_ROWS = 12; // unlinked courses stack at least this deep before starting a new column
-
   const $ = (sel) => document.querySelector(sel);
   const svg = $('#chart');
   const byCode = (a, b) => a.localeCompare(b, 'en', { numeric: true });
@@ -94,39 +92,22 @@
     }
     const edges = [...edgeAlt].map(([key, alt]) => { const [from, to] = key.split('>'); return { from, to, alt }; });
 
-    // Columns are years (course level: 1xx = Year 1 … 4xx and up = Year 4). Inside a year,
-    // a course sits one column right of any same-year course it needs (cycles are cut).
-    const step = new Map();
-    const visiting = new Set();
-    const stepOf = (c) => {
-      if (step.has(c)) return step.get(c);
-      if (visiting.has(c)) return 0;
-      visiting.add(c);
-      let l = 0;
-      for (const p of parents.get(c)) if (yearOf(p) === yearOf(c)) l = Math.max(l, stepOf(p) + 1);
-      visiting.delete(c);
-      step.set(c, l);
-      return l;
-    };
-
+    // Columns are the earliest term a course can be taken (two terms per year): term 1 with no
+    // prerequisites, otherwise one term after its prerequisites, and no earlier than its class
+    // limit allows (Junior = Year 3). Each term's linked courses come first, then the rest.
     const sortKey = (a, b) => KIND_ORDER[kind.get(a)] - KIND_ORDER[kind.get(b)] || byCode(a, b);
     const linked = (c) => parents.get(c).size || children.get(c).size;
-    const years = new Map(); // year -> { cols: [[code]], loose: [code] }
+    const terms = new Map(); // term -> { linked: [code], loose: [code] }
     for (const code of [...kind.keys()].sort(sortKey)) {
-      const y = yearOf(code);
-      if (!years.has(y)) years.set(y, { cols: [], loose: [] });
-      const yr = years.get(y);
-      if (!linked(code)) { yr.loose.push(code); continue; }
-      const l = stepOf(code);
-      (yr.cols[l] ||= []).push(code);
+      const t = earliestTerm(code);
+      if (!terms.has(t)) terms.set(t, { linked: [], loose: [] });
+      terms.get(t)[linked(code) ? 'linked' : 'loose'].push(code);
     }
-    const cols = [];
-    const colYear = [];
-    for (const y of [...years.keys()].sort()) {
-      const yr = years.get(y);
-      for (let i = 0; i < yr.cols.length; i++) { cols.push(yr.cols[i] || []); colYear.push(y); }
-    }
+    const order = [...terms.keys()].sort((a, b) => a - b);
+    const cols = order.map((t) => terms.get(t).linked);
     orderColumns(cols, parents, children);
+    order.forEach((t, i) => cols[i].push(...terms.get(t).loose));
+    const colYear = order.map((t) => Math.ceil(t / 2));
 
     // Very tall columns are split into even side-by-side columns, so a year fits a screen's height.
     for (let l = cols.length - 1; l >= 0; l--) {
@@ -137,28 +118,27 @@
       cols.splice(l, 1, ...parts);
       colYear.splice(l, 1, ...parts.map(() => colYear[l]));
     }
-
-    // Courses without links fill each year's columns from below, then extra columns.
-    const cap = Math.max(LOOSE_ROWS, ...cols.map((c) => c.length));
-    for (const y of [...years.keys()].sort()) {
-      const loose = years.get(y).loose;
-      let at = colYear.indexOf(y);
-      if (at < 0) at = colYear.findIndex((cy) => cy > y);
-      if (at < 0) at = cols.length;
-      let i = at;
-      while (loose.length) {
-        if (colYear[i] !== y) { cols.splice(i, 0, []); colYear.splice(i, 0, y); }
-        cols[i].push(...loose.splice(0, cap - cols[i].length));
-        i++;
-      }
-    }
     return { kind, group, parents, children, edges, cols, colYear };
   }
 
-  // Year of the program from the course number: 101 → 1, 48013 → 4; 5xx and up count as Year 4.
-  function yearOf(code) {
-    const d = Number((code.split(' ')[1] || '')[0]);
-    return Math.min(4, Math.max(1, d || 1));
+  // Earliest term (1–8) a course can be taken, from every prerequisite in the catalog (for "A or B"
+  // the earlier option counts) and its class limit. Cycles are cut; later than term 8 counts as 8.
+  const CLASS_TERM = { Freshman: 1, Sophomore: 3, Junior: 5, Senior: 7 };
+  const earliest = new Map();
+  function earliestTerm(code, seen = new Set()) {
+    if (earliest.has(code)) return earliest.get(code);
+    if (seen.has(code)) return 1;
+    seen.add(code);
+    let t = 1;
+    for (const [rule, values] of restrictionsOf(code)) {
+      if (rule === 'Classifications') t = Math.max(t, Math.min(...values.map((v) => CLASS_TERM[v] || 1)));
+      if (rule === '!Classifications') t = Math.max(t, Object.entries(CLASS_TERM).find(([v]) => !values.includes(v))?.[1] || 1);
+    }
+    for (const g of prereqOf(code)) t = Math.max(t, 1 + Math.min(...g.map((p) => earliestTerm(p, seen))));
+    seen.delete(code);
+    const result = Math.min(8, t);
+    earliest.set(code, result);
+    return result;
   }
 
   // Fewer crossings: sort each column by the average position of its neighbours, both ways.
