@@ -94,6 +94,9 @@
 .year-band.alt { fill: #e9edf2; }
 .node .tag { fill: #fdf0d5; stroke: #e7c78a; stroke-width: 1; }
 .node .tag-t { fill: #7a5212; font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+.node .tag.free { fill: #ddf3e8; stroke: #8fd1b0; }
+.node .tag-t.free { fill: #146c45; }
+.lg-tag.free { border-color: #8fd1b0; background: #ddf3e8; color: #146c45; }
 .lg-tag {
   flex: none; min-width: 36px; padding: 0 4px; border: 1px solid #e7c78a; border-radius: 4px;
   background: #fdf0d5; color: #7a5212; font-size: 10.5px; font-weight: 700; line-height: 15px; text-align: center;

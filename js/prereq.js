@@ -15,7 +15,7 @@
   const KIND_ORDER = { required: 0, core: 1, area: 2, outside: 3 };
 
   // Layout, in SVG units.
-  const NODE_W = 176;
+  const NODE_W = 190;
   const NODE_H = 46;
   const GAP_X = 86;
   const GAP_Y = 12;
@@ -249,16 +249,31 @@
     const nodes = [...at].map(([code, p]) => {
       const k = kind.get(code);
       const name = nameOf(code);
-      const tag = restrictionTag(code);
+      const free = !prereqOf(code).length;
       const who = restrictionLines(code).map((r) => `${r.label}: ${r.values.join(', ')}`).join('\n');
-      const tagW = tag.length * 6.4 + 10;
+      // Small tags at the top right, placed right to left: class limit, then "No prereq".
+      // When both don't fit beside the code, "No prereq" moves down to the name line.
+      const tags = [[restrictionTag(code), ''], [free ? 'No prereq' : '', ' free']].filter(([t]) => t);
+      const tagW = (t) => t.length * 6 + 10;
+      const codeEnd = 14 + code.length * 8.4;
+      const lower = tags.length === 2 && NODE_W - 7 - tagW(tags[0][0]) - 4 - tagW(tags[1][0]) < codeEnd + 4;
+      let right = NODE_W - 7;
+      const tagSvg = tags.map(([t, cls], i) => {
+        const w = tagW(t);
+        const down = lower && i === 1;
+        const x = down ? NODE_W - 7 - w : (right -= w);
+        const y = down ? 24 : 7;
+        if (!down) right -= 4;
+        return `<rect class="tag${cls}" x="${x}" y="${y}" width="${w}" height="16" rx="4"/><text class="tag-t${cls}" x="${x + w / 2}" y="${y + 12}">${esc(t)}</text>`;
+      }).join('');
+      const nameMax = lower ? 17 : 28;
       return `<g class="node k-${k}" data-code="${esc(code)}" transform="translate(${p.x},${p.y})" tabindex="0" role="button" aria-label="${esc(`${code} ${name}`)}">
-          <title>${esc(`${code} – ${name || 'name not listed'}\n${KIND_NAME[k]}${who ? `\n${who}` : ''}`)}</title>
+          <title>${esc(`${code} – ${name || 'name not listed'}\n${KIND_NAME[k]}${free ? '\nNo prerequisites' : ''}${who ? `\n${who}` : ''}`)}</title>
           <rect class="box" width="${NODE_W}" height="${NODE_H}" rx="7"/>
           <rect class="bar" width="5" height="${NODE_H}" rx="2.5"/>
           <text class="code" x="14" y="19">${esc(code)}</text>
-          ${tag ? `<rect class="tag" x="${NODE_W - 7 - tagW}" y="7" width="${tagW}" height="16" rx="4"/><text class="tag-t" x="${NODE_W - 7 - tagW / 2}" y="19">${esc(tag)}</text>` : ''}
-          <text class="name" x="14" y="35">${esc(clip(name, 27))}</text>
+          ${tagSvg}
+          <text class="name" x="14" y="35">${esc(clip(name, nameMax))}</text>
         </g>`;
     }).join('');
 
