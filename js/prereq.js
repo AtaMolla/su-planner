@@ -20,7 +20,10 @@
   const GAP_X = 86;
   const GAP_Y = 12;
   const PAD = 20;
-  const HEAD = 30;
+  const HEAD = 34;
+  const YEAR_GAP = 40; // extra space between years
+  const MAX_ROWS = 16; // longer columns are split in two or more
+  const LOOSE_ROWS = 12; // unlinked courses stack at least this deep before starting a new column
 
   const $ = (sel) => document.querySelector(sel);
   const svg = $('#chart');
@@ -41,7 +44,7 @@
   };
 
   // ---------- Graph ----------
-  let graph = null; // { kind: Map, group: Map, parents: Map, children: Map, edges: [], cols: [[code]], loose: [code] }
+  let graph = null; // { kind: Map, group: Map, parents: Map, children: Map, edges: [], cols: [[code]], colYear: [year] }
 
   function buildGraph() {
     const extra = state.chart ? S.extraPrograms(state.entry).find((x) => x.key === state.chart) : null;
@@ -91,34 +94,71 @@
     }
     const edges = [...edgeAlt].map(([key, alt]) => { const [from, to] = key.split('>'); return { from, to, alt }; });
 
-    // Step = longest chain of prerequisites before the course (cycles are cut).
-    const level = new Map();
+    // Columns are years (course level: 1xx = Year 1 … 4xx and up = Year 4). Inside a year,
+    // a course sits one column right of any same-year course it needs (cycles are cut).
+    const step = new Map();
     const visiting = new Set();
-    const levelOf = (c) => {
-      if (level.has(c)) return level.get(c);
+    const stepOf = (c) => {
+      if (step.has(c)) return step.get(c);
       if (visiting.has(c)) return 0;
       visiting.add(c);
       let l = 0;
-      for (const p of parents.get(c)) l = Math.max(l, levelOf(p) + 1);
+      for (const p of parents.get(c)) if (yearOf(p) === yearOf(c)) l = Math.max(l, stepOf(p) + 1);
       visiting.delete(c);
-      level.set(c, l);
+      step.set(c, l);
       return l;
     };
 
-    const loose = [];
-    const cols = [];
     const sortKey = (a, b) => KIND_ORDER[kind.get(a)] - KIND_ORDER[kind.get(b)] || byCode(a, b);
+    const linked = (c) => parents.get(c).size || children.get(c).size;
+    const years = new Map(); // year -> { cols: [[code]], loose: [code] }
     for (const code of [...kind.keys()].sort(sortKey)) {
-      if (!parents.get(code).size && !children.get(code).size) {
-        if (kind.get(code) !== 'outside') loose.push(code);
-        continue;
-      }
-      const l = levelOf(code);
-      (cols[l] ||= []).push(code);
+      const y = yearOf(code);
+      if (!years.has(y)) years.set(y, { cols: [], loose: [] });
+      const yr = years.get(y);
+      if (!linked(code)) { yr.loose.push(code); continue; }
+      const l = stepOf(code);
+      (yr.cols[l] ||= []).push(code);
     }
-    for (let i = 0; i < cols.length; i++) cols[i] ||= [];
+    const cols = [];
+    const colYear = [];
+    for (const y of [...years.keys()].sort()) {
+      const yr = years.get(y);
+      for (let i = 0; i < yr.cols.length; i++) { cols.push(yr.cols[i] || []); colYear.push(y); }
+    }
     orderColumns(cols, parents, children);
-    return { kind, group, parents, children, edges, cols, loose };
+
+    // Very tall columns are split into even side-by-side columns, so a year fits a screen's height.
+    for (let l = cols.length - 1; l >= 0; l--) {
+      const n = Math.ceil(cols[l].length / MAX_ROWS);
+      if (n < 2) continue;
+      const size = Math.ceil(cols[l].length / n);
+      const parts = Array.from({ length: n }, (_, i) => cols[l].slice(i * size, (i + 1) * size));
+      cols.splice(l, 1, ...parts);
+      colYear.splice(l, 1, ...parts.map(() => colYear[l]));
+    }
+
+    // Courses without links fill each year's columns from below, then extra columns.
+    const cap = Math.max(LOOSE_ROWS, ...cols.map((c) => c.length));
+    for (const y of [...years.keys()].sort()) {
+      const loose = years.get(y).loose;
+      let at = colYear.indexOf(y);
+      if (at < 0) at = colYear.findIndex((cy) => cy > y);
+      if (at < 0) at = cols.length;
+      let i = at;
+      while (loose.length) {
+        if (colYear[i] !== y) { cols.splice(i, 0, []); colYear.splice(i, 0, y); }
+        cols[i].push(...loose.splice(0, cap - cols[i].length));
+        i++;
+      }
+    }
+    return { kind, group, parents, children, edges, cols, colYear };
+  }
+
+  // Year of the program from the course number: 101 → 1, 48013 → 4; 5xx and up count as Year 4.
+  function yearOf(code) {
+    const d = Number((code.split(' ')[1] || '')[0]);
+    return Math.min(4, Math.max(1, d || 1));
   }
 
   // Fewer crossings: sort each column by the average position of its neighbours, both ways.
@@ -154,31 +194,46 @@
       svg.setAttribute('width', 0);
       svg.setAttribute('height', 0);
       wrap.dataset.empty = 'Choose your program on the left to see its prerequisite chart.';
-      $('#loose').innerHTML = '';
       renderDetails();
       return;
     }
-    const { cols, edges, kind } = graph;
+    const { cols, colYear, edges, kind } = graph;
     if (!cols.length) {
       svg.innerHTML = '';
       svg.setAttribute('width', 0);
       svg.setAttribute('height', 0);
-      wrap.dataset.empty = HAS_PREREQS
-        ? 'None of the courses shown have prerequisites among each other.'
-        : 'The course data has no prerequisite information yet. Rebuild it with: python tools/build_requirements.py';
+      wrap.dataset.empty = 'None of the course groups are switched on.';
+    } else if (!HAS_PREREQS) {
+      wrap.dataset.empty = 'The course data has no prerequisite information yet. Rebuild it with: python tools/build_requirements.py';
     } else {
       delete wrap.dataset.empty;
     }
 
+    // Column x positions, with extra space where a new year starts.
+    const colX = [];
+    let x = PAD;
+    cols.forEach((_, l) => {
+      if (l && colYear[l] !== colYear[l - 1]) x += YEAR_GAP;
+      colX.push(x);
+      x += NODE_W + GAP_X;
+    });
     const rows = Math.max(0, ...cols.map((c) => c.length));
-    const width = PAD * 2 + cols.length * NODE_W + Math.max(0, cols.length - 1) * GAP_X;
+    const width = cols.length ? x - GAP_X + PAD : 0;
     const height = PAD * 2 + HEAD + rows * (NODE_H + GAP_Y) - GAP_Y;
     cols.forEach((col, l) => {
-      const offset = ((rows - col.length) * (NODE_H + GAP_Y)) / 2; // centre short columns
-      col.forEach((code, i) => at.set(code, { x: PAD + l * (NODE_W + GAP_X), y: PAD + HEAD + offset + i * (NODE_H + GAP_Y) }));
+      col.forEach((code, i) => at.set(code, { x: colX[l], y: PAD + HEAD + i * (NODE_H + GAP_Y) }));
     });
 
-    const heads = cols.map((col, l) => `<text class="col-head" x="${PAD + l * (NODE_W + GAP_X)}" y="${PAD + 12}">Step ${l + 1} <tspan class="col-n">· ${col.length}</tspan></text>`).join('');
+    // One shaded band per year, with "Year N · count" on top.
+    const heads = [...new Set(colYear)].map((y) => {
+      const first = colYear.indexOf(y);
+      const last = colYear.lastIndexOf(y);
+      const n = cols.slice(first, last + 1).reduce((s, c) => s + c.length, 0);
+      const bx = colX[first] - 12;
+      const bw = colX[last] + NODE_W + 12 - bx;
+      return `<rect class="year-band${y % 2 ? '' : ' alt'}" x="${bx}" y="${PAD - 8}" width="${bw}" height="${height - PAD}" rx="12"/>
+        <text class="col-head" x="${colX[first]}" y="${PAD + 12}">Year ${y} <tspan class="col-n">· ${n}</tspan></text>`;
+    }).join('');
 
     const paths = edges.filter((e) => at.has(e.from) && at.has(e.to)).map((e) => {
       const a = at.get(e.from);
@@ -194,11 +249,15 @@
     const nodes = [...at].map(([code, p]) => {
       const k = kind.get(code);
       const name = nameOf(code);
+      const tag = restrictionTag(code);
+      const who = restrictionLines(code).map((r) => `${r.label}: ${r.values.join(', ')}`).join('\n');
+      const tagW = tag.length * 6.4 + 10;
       return `<g class="node k-${k}" data-code="${esc(code)}" transform="translate(${p.x},${p.y})" tabindex="0" role="button" aria-label="${esc(`${code} ${name}`)}">
-          <title>${esc(`${code} – ${name || 'name not listed'}\n${KIND_NAME[k]}`)}</title>
+          <title>${esc(`${code} – ${name || 'name not listed'}\n${KIND_NAME[k]}${who ? `\n${who}` : ''}`)}</title>
           <rect class="box" width="${NODE_W}" height="${NODE_H}" rx="7"/>
           <rect class="bar" width="5" height="${NODE_H}" rx="2.5"/>
           <text class="code" x="14" y="19">${esc(code)}</text>
+          ${tag ? `<rect class="tag" x="${NODE_W - 7 - tagW}" y="7" width="${tagW}" height="16" rx="4"/><text class="tag-t" x="${NODE_W - 7 - tagW / 2}" y="19">${esc(tag)}</text>` : ''}
           <text class="name" x="14" y="35">${esc(clip(name, 27))}</text>
         </g>`;
     }).join('');
@@ -211,17 +270,48 @@
         <marker id="arrow-on" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" class="arrow-on"/></marker>
       </defs>${heads}<g class="edges">${paths}</g><g class="nodes">${nodes}</g>`;
 
-    renderLoose();
     if (state.selected && !graph.kind.has(state.selected)) state.selected = null;
     highlight();
     renderDetails();
   }
 
-  function renderLoose() {
-    const box = $('#loose');
-    if (!graph.loose.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<h2>Not linked to the courses above <small>${graph.loose.length} · no prerequisites here and they open none</small></h2>
-      <div class="loose-list">${graph.loose.map((code) => `<button type="button" class="loose-chip" data-code="${esc(code)}" title="${esc(nameOf(code))}"><span class="sw k-${graph.kind.get(code)}"></span><b>${esc(code)}</b> ${esc(clip(nameOf(code), 30))}</button>`).join('')}</div>`;
+  // ---------- Registration restrictions ----------
+  // Catalog value 7: [[rule, [values]]]; rule is Banner's word ("Levels", "Classifications",
+  // "Programs", "Colleges"…), "!" in front = may not; "Exclusion" = courses that block this one.
+  const RULE_NAME = {
+    Levels: 'Level', Classifications: 'Class', Programs: 'Program', Colleges: 'Faculty', Majors: 'Major',
+    Degrees: 'Degree', 'Fields of Study': 'Field', Campuses: 'Campus', Cohorts: 'Cohort', 'Student Attributes': 'Student type',
+  };
+  const CLASS_ORDER = ['Freshman', 'Sophomore', 'Junior', 'Senior'];
+  const CLASS_SHORT = { Freshman: 'Fr', Sophomore: 'So', Junior: 'Jr', Senior: 'Sr' };
+  const byClass = (a, b) => (CLASS_ORDER.indexOf(a) + 1 || 9) - (CLASS_ORDER.indexOf(b) + 1 || 9);
+  const restrictionsOf = (code) => CATALOG[code]?.[6] || [];
+
+  // Plain lines for the side panel: { label, values, codes } (codes = course buttons).
+  const RULE_ORDER = ['Levels', 'Classifications', 'Programs', 'Majors', 'Colleges'];
+  const ruleRank = ([rule]) => (rule === 'Exclusion' ? 99 : (RULE_ORDER.indexOf(rule.replace(/^!/, '')) + 1 || 50));
+  function restrictionLines(code) {
+    return [...restrictionsOf(code)].sort((a, b) => ruleRank(a) - ruleRank(b)).map(([rule, values]) => {
+      if (rule === 'Exclusion') return { label: 'Not if you passed', values, codes: true };
+      const not = rule.startsWith('!');
+      const word = RULE_NAME[rule.replace(/^!/, '')] || rule.replace(/^!/, '');
+      const vals = [...new Set(values)];
+      if (rule.endsWith('Classifications')) vals.sort(byClass);
+      return { label: not ? `Not for ${word.toLowerCase()}` : word, values: vals };
+    });
+  }
+
+  // A short tag on the chart box: class standing ("Jr/Sr"), "Grad", or "Limited" for programs,
+  // faculties and the like. Undergraduate-only is on nearly every course, so it gets no tag.
+  function restrictionTag(code) {
+    let tag = '';
+    for (const [rule, values] of restrictionsOf(code)) {
+      if (rule === 'Classifications') return [...values].sort(byClass).map((v) => CLASS_SHORT[v] || v.slice(0, 2)).join('/');
+      if (rule === 'Exclusion') continue;
+      if (rule === 'Levels' && values.includes('Undergraduate')) continue;
+      tag = rule === 'Levels' ? 'Grad' : 'Limited';
+    }
+    return tag;
   }
 
   // ---------- Selection ----------
@@ -256,7 +346,6 @@
       el.classList.toggle('dim', !!sel && !on);
       el.setAttribute('marker-end', on ? 'url(#arrow-on)' : 'url(#arrow)');
     }
-    for (const el of document.querySelectorAll('.loose-chip')) el.classList.toggle('sel', el.dataset.code === sel);
   }
 
   function codeButton(code) {
@@ -275,6 +364,7 @@
     const c = CATALOG[code];
     const k = graph.kind.get(code);
     const needs = prereqOf(code);
+    const who = restrictionLines(code);
     const opens = [...(graph.children.get(code) || [])].sort(byCode);
     const later = walk(code, graph.children).size;
     box.innerHTML = `
@@ -283,6 +373,8 @@
       <div class="d-meta">${c ? `${c[1] ?? '?'} SU · ${c[2] ?? '?'} ECTS · ` : ''}${esc(graph.group.get(code) || KIND_NAME[k])}${OFFERED.has(code) ? ' · offered now' : ''}</div>
       <div class="d-sec">Needs</div>
       ${needs.length ? `<ul class="d-list">${needs.map((g) => `<li>${g.map(codeButton).join(' <span class="or">or</span> ')}</li>`).join('')}</ul>` : '<p class="d-none">No prerequisites.</p>'}
+      <div class="d-sec">Who can register</div>
+      ${who.length ? `<ul class="d-who">${who.map((r) => `<li><span class="w-label">${esc(r.label)}</span> ${r.codes ? r.values.map(codeButton).join(' ') : esc(r.values.join(', '))}</li>`).join('')}</ul>` : '<p class="d-none">No limits listed.</p>'}
       <div class="d-sec">Opens</div>
       ${opens.length ? `<div class="d-chips">${opens.map(codeButton).join('')}</div>
         <p class="d-note">${later > opens.length ? `${later} courses in this chart depend on it, directly or later.` : ''}</p>` : '<p class="d-none">Nothing in this chart.</p>'}`;
@@ -293,7 +385,7 @@
     highlight();
     renderDetails();
     if (scroll && code) {
-      const el = svg.querySelector(`.node[data-code="${CSS.escape(code)}"]`) || document.querySelector(`.loose-chip[data-code="${CSS.escape(code)}"]`);
+      const el = svg.querySelector(`.node[data-code="${CSS.escape(code)}"]`);
       el?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
     }
   }
@@ -370,10 +462,6 @@
     svg.addEventListener('keydown', (e) => {
       const node = e.target.closest('.node');
       if (node && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(node.dataset.code); }
-    });
-    $('#loose').addEventListener('click', (e) => {
-      const chip = e.target.closest('.loose-chip');
-      if (chip) select(chip.dataset.code === state.selected ? null : chip.dataset.code);
     });
     $('#details').addEventListener('click', (e) => {
       const jump = e.target.closest('.jump');

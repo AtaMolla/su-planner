@@ -89,16 +89,16 @@
 .node.match .box { stroke: var(--brand-hi); stroke-width: 2.5; }
 .node.dim { opacity: 0.28; }
 
-/* ---------- Courses without links ---------- */
-.loose { padding: 6px 16px 24px; }
-.loose:empty { display: none; }
-.loose h2 { margin: 10px 0 8px; font-size: 14px; }
-.loose h2 small { color: var(--muted); font-weight: 500; }
-.loose-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.loose-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 5px 9px; border: 1px solid #d3d9e0; border-radius: 6px;
-  background: #fff; cursor: pointer; font-size: 12.5px;
+/* Year bands and restriction tags */
+.year-band { fill: #e3e8ee; }
+.year-band.alt { fill: #e9edf2; }
+.node .tag { fill: #fdf0d5; stroke: #e7c78a; stroke-width: 1; }
+.node .tag-t { fill: #7a5212; font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+.lg-tag {
+  flex: none; min-width: 36px; padding: 0 4px; border: 1px solid #e7c78a; border-radius: 4px;
+  background: #fdf0d5; color: #7a5212; font-size: 10.5px; font-weight: 700; line-height: 15px; text-align: center;
 }
-.loose-chip:hover { border-color: #8b98a6; }
-.loose-chip.sel { border-color: var(--edge-on); box-shadow: 0 0 0 1px var(--edge-on); }
+.d-who { margin: 0; padding: 0; list-style: none; }
+.d-who li { margin: 3px 0; line-height: 1.4; }
+.w-label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.w-label::after { content: ":"; }

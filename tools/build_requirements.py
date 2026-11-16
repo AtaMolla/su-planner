@@ -6,7 +6,8 @@ Usage:
 
 NEWEST_TERM     the latest Fall admit term to read, e.g. 202601 = Fall 2026-2027 (default 202601)
 YEARS           how many Fall entry years to read, going back from NEWEST_TERM (default 7)
---prereqs-only  only re-read every course's prerequisites into the existing data file (a few minutes)
+--prereqs-only  only re-read every course's prerequisites and registration restrictions
+                into the existing data file (a few minutes)
 
 Prerequisites come from SU's registration system (Banner), which is what registration checks:
 a course's current class section (data/courses.js, data/schedule-*.js), else its Banner catalog
@@ -153,6 +154,11 @@ PREREQ_TOKEN_RE = re.compile(r"\(|\)|\band\b|\bor\b|\b[A-Z]{2,5} \d{2,5}[A-Z]?\b
 # Banner (SU's registration system) pages: the catalog entry and each class section.
 BANNER_PREREQ_RE = re.compile(r"Prerequisites:\s*</SPAN>(.*?)(?:</TD>|Return to Previous)", re.S | re.I)
 OPERATORS = ("and", "or")
+# Who may register: "Restrictions:" lists rule lines ("Must be enrolled in one of the following
+# Levels:"), each followed by its values; "Mutual Exclusion:" lists courses that block this one.
+RESTRICT_RE = re.compile(r"Restrictions:\s*</SPAN>(.*?)(?:<SPAN|</TD>|Return to Previous)", re.S | re.I)
+EXCLUSION_RE = re.compile(r"Mutual Exclusion:\s*</SPAN>(.*?)(?:<SPAN|</TD>|Return to Previous)", re.S | re.I)
+RULE_RE = re.compile(r"^(Must|May not|Cannot)\b.*?following (.+?):$", re.I)
 
 
 def tidy(tokens):
@@ -227,6 +233,39 @@ def parse_prereq(text):
     return sorted({tuple(sorted(g)) for g in result})[:20]
 
 
+def read_restrictions(page):
+    """Registration restrictions on a Banner page as [[rule, [values]]]: rule is Banner's word
+    ("Levels", "Classifications", "Programs", "Colleges", ...), "!" in front for "may not",
+    or "Exclusion" for courses that block this one once passed. None if the page has neither block."""
+    m = RESTRICT_RE.search(page)
+    x = EXCLUSION_RE.search(page)
+    if not m and not x:
+        return None
+    out = []
+    if m:
+        text = re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", m.group(1), flags=re.I))
+        for line in html.unescape(text).replace("\xa0", " ").split("\n"):
+            line = re.sub(r"\s+", " ", line).strip()
+            if not line:
+                continue
+            rule = RULE_RE.match(line)
+            if rule:
+                out.append([("" if rule.group(1).lower() == "must" else "!") + rule.group(2).strip(), []])
+            elif line.endswith(":"):
+                out.append([line[:-1], []])
+            elif out:
+                if line not in out[-1][1]:
+                    out[-1][1].append(line)
+            else:
+                out.append(["Note", [line]])
+    if x:
+        text = html.unescape(re.sub(r"<[^>]+>", " ", x.group(1))).replace("\xa0", " ")
+        codes = sorted({ALIASES.get(c, c) for c in re.findall(r"\b[A-Z]{2,5} \d{2,5}[A-Z]?\b", text)})
+        if codes:
+            out.append(["Exclusion", codes])
+    return out
+
+
 def schedule_sections():
     """Course code -> [(term, CRN)] of one section per class schedule in data/, newest term first."""
     found = {}
@@ -254,7 +293,7 @@ def load_sections():
 
 
 def banner_catalog(code):
-    """(is the course in SU's current Banner catalog, the prerequisite text there)."""
+    """(is the course in SU's current Banner catalog, the prerequisite text there, its restrictions)."""
     subj, numb = code.split(" ", 1)
     for term in BANNER_TERMS:
         try:
@@ -264,8 +303,8 @@ def banner_catalog(code):
         if "No course to display" in page:
             continue
         m = BANNER_PREREQ_RE.search(page)
-        return True, m.group(1) if m else ""
-    return False, ""
+        return True, m.group(1) if m else "", read_restrictions(page) or []
+    return False, "", []
 
 
 def exists(code):
@@ -278,24 +317,32 @@ def exists(code):
 
 
 def read_prereq(code, public_page):
-    """A course's prerequisites as AND-of-OR groups, from the most reliable place that lists them:
+    """(prerequisites as AND-of-OR groups, registration restrictions) of a course.
+    Prerequisites come from the most reliable place that lists them:
     1. its current class section in Banner (what registration checks),
     2. its Banner catalog entry,
-    3. the public course page (only for courses Banner no longer has)."""
+    3. the public course page (only for courses Banner no longer has).
+    Restrictions come from its newest class section, else its Banner catalog entry."""
     text = ""
+    restrictions = None
     for term, crn in SECTIONS.get(code, []):
         try:
-            m = BANNER_PREREQ_RE.search(fetch(f"bwckschd.p_disp_detail_sched?term_in={term}&crn_in={crn}"))
+            page = fetch(f"bwckschd.p_disp_detail_sched?term_in={term}&crn_in={crn}")
         except OSError:
             continue
+        if restrictions is None:
+            restrictions = read_restrictions(page)
+        m = BANNER_PREREQ_RE.search(page)
         if m and parse_prereq(m.group(1)):
             text = m.group(1)
             break
     in_banner = bool(SECTIONS.get(code))
-    if not text:
-        listed, catalog_text = banner_catalog(code)
+    if not text or restrictions is None:
+        listed, catalog_text, catalog_restrictions = banner_catalog(code)
         in_banner = in_banner or listed
-        text = catalog_text
+        text = text or catalog_text
+        if restrictions is None:
+            restrictions = catalog_restrictions
     if not text and not in_banner:
         p = PREREQ_RE.search(public_page or "")
         text = p.group(1) if p else ""
@@ -304,11 +351,12 @@ def read_prereq(code, public_page):
         g = sorted({c for c in g if exists(c)})
         if g and code not in g:  # some pages list the course as its own prerequisite
             groups.append(g)
-    return sorted(groups)
+    return sorted(groups), restrictions or []
 
 
 def course_details(code):
-    """A course's Engineering ECTS and Basic Science ECTS (public course page) and prerequisites."""
+    """A course's Engineering ECTS and Basic Science ECTS (public course page), prerequisites
+    and registration restrictions."""
     subj, numb = code.split(" ", 1)
     try:
         page = fetch(f"sabanci_www.p_get_courses?levl_code=UG&subj_code={subj}&crse_numb={numb}&lang=eng")
@@ -316,11 +364,11 @@ def course_details(code):
         page = ""
     m = SPLIT_RE.search(page)
     eng, basic = (number(m.group(1)), number(m.group(2))) if m else (None, None)
-    return eng, basic, read_prereq(code, page)
+    return (eng, basic, *read_prereq(code, page))
 
 
 def refresh_prereqs():
-    """--prereqs-only: re-read every catalog course's prerequisites into the existing data file."""
+    """--prereqs-only: re-read every catalog course's prerequisites and restrictions into the existing data file."""
     text = OUT.read_text(encoding="utf-8")
     out = json.loads(text[text.index("{"):text.rstrip().rindex(";")])
     CATALOG.update(out["catalog"])
@@ -333,14 +381,16 @@ def refresh_prereqs():
     codes = sorted(CATALOG)
     changed = 0
     with ThreadPoolExecutor(max_workers=4) as workers:
-        for code, prereq in zip(codes, workers.map(one, codes)):
-            if CATALOG[code][5] != prereq:
+        for code, details in zip(codes, workers.map(one, codes)):
+            if CATALOG[code][5:7] != list(details):
                 changed += 1
-            CATALOG[code] = CATALOG[code][:5] + [prereq]
+            CATALOG[code] = CATALOG[code][:5] + list(details)
     out["catalog"] = dict(sorted(CATALOG.items()))
     body = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     OUT.write_text(f"window.SU_REQUIREMENTS = {body};\n", encoding="utf-8")
-    print(f"Prerequisites re-read for {len(codes)} courses; {changed} changed. Wrote {OUT}")
+    restricted = sum(1 for v in CATALOG.values() if len(v) > 6 and v[6])
+    print(f"Prerequisites and restrictions re-read for {len(codes)} courses; {changed} changed; "
+          f"{restricted} have restrictions. Wrote {OUT}")
 
 
 def fetch_public(code):
@@ -409,7 +459,8 @@ def main():
         extra = sum(1 for group in ("doubleMajors", "minors") for p in out[group].values() if term in p["terms"])
         print(f"{term_name(term)}: {found[term]} programs, {extra} double majors and minors")
 
-    # Catalog entries become [name, SU, ECTS, Engineering ECTS, Basic Science ECTS, prerequisites].
+    # Catalog entries become [name, SU, ECTS, Engineering ECTS, Basic Science ECTS, prerequisites,
+    # restrictions].
     load_sections()
     codes = sorted(CATALOG)
     with ThreadPoolExecutor(max_workers=4) as workers:
