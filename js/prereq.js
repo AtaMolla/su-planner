@@ -61,7 +61,11 @@
         if (!kind.has(code)) { kind.set(code, k); group.set(code, cat.name); }
       }
     }
-    for (const [code, k] of [...kind]) if (!state.kinds.has(k)) kind.delete(code);
+    // "No prereq" alone (no group picked) = every group's courses that have no prerequisites.
+    const onlyFree = state.kinds.has('free') && !CHARTED.some((k) => state.kinds.has(k));
+    for (const [code, k] of [...kind]) {
+      if (onlyFree ? prereqOf(code).length : !state.kinds.has(k)) kind.delete(code);
+    }
 
     // "No prereq" off: hide courses without prerequisites, except ones a shown course needs
     // (MATH 101 stays while MATH 102 is shown, so chains keep their start).
