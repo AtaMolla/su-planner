@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SU Planner – Prerequisites</title>
   <meta name="description" content="See which Sabancı University courses open which, year by year: prerequisites and who can register for your program's required, core and area courses.">
-  <link rel="stylesheet" href="css/style.css?v=202611161511">
-  <link rel="stylesheet" href="css/prereq.css?v=202611161511">
+  <link rel="stylesheet" href="css/style.css?v=202611161515">
+  <link rel="stylesheet" href="css/prereq.css?v=202611161515">
 </head>
 <body class="prereq-page">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -53,8 +53,9 @@
         <div class="side-label">Show</div>
         <div id="kind-chips" class="kind-chips" role="group" aria-label="Course groups to show">
           <button type="button" data-kind="required" aria-pressed="true"><span class="sw k-required"></span>Required</button>
-          <button type="button" data-kind="core" aria-pressed="true"><span class="sw k-core"></span>Core</button>
-          <button type="button" data-kind="area" aria-pressed="true"><span class="sw k-area"></span>Area</button>
+          <button type="button" data-kind="core" aria-pressed="false"><span class="sw k-core"></span>Core</button>
+          <button type="button" data-kind="area" aria-pressed="false"><span class="sw k-area"></span>Area</button>
+          <button type="button" data-kind="free" aria-pressed="false" title="Courses with no prerequisites"><span class="sw k-free"></span>No prereq</button>
         </div>
         <label class="check-row"><input id="show-outside" type="checkbox" checked> Prerequisites from other groups</label>
       </div>
@@ -80,10 +81,10 @@
     </div>
   </main>
 
-  <script src="data/courses.js?v=202611161511"></script>
-  <script src="data/requirements.js?v=202611161511"></script>
-  <script src="js/programs.js?v=202611161511"></script>
-  <script src="js/shared.js?v=202611161511"></script>
-  <script src="js/prereq.js?v=202611161511"></script>
+  <script src="data/courses.js?v=202611161515"></script>
+  <script src="data/requirements.js?v=202611161515"></script>
+  <script src="js/programs.js?v=202611161515"></script>
+  <script src="js/shared.js?v=202611161515"></script>
+  <script src="js/prereq.js?v=202611161515"></script>
 </body>
 </html>

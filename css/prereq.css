@@ -32,6 +32,7 @@
 .sw.k-core { background: var(--k-core); }
 .sw.k-area { background: var(--k-area); }
 .sw.k-outside { background: var(--k-outside); }
+.sw.k-free { background: #ddf3e8; box-shadow: inset 0 0 0 1px #8fd1b0; }
 
 .details { padding: 12px; border-radius: 10px; background: var(--card); color: var(--ink); }
 .details .hint { margin: 0; color: var(--muted); }

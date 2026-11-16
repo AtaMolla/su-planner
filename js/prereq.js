@@ -36,7 +36,7 @@
   const state = {
     program: '',
     entry: '',
-    kinds: new Set(CHARTED),
+    kinds: new Set(['required']), // chips pressed: required / core / area, and 'free' = no prerequisites
     outside: true,
     selected: null,
     chart: '', // '' = the major; otherwise a double major / minor SU code
@@ -62,6 +62,19 @@
       }
     }
     for (const [code, k] of [...kind]) if (!state.kinds.has(k)) kind.delete(code);
+
+    // "No prereq" off: hide courses without prerequisites, except ones a shown course needs
+    // (MATH 101 stays while MATH 102 is shown, so chains keep their start).
+    if (!state.kinds.has('free')) {
+      const keep = new Set([...kind.keys()].filter((c) => prereqOf(c).length));
+      const queue = [...keep];
+      while (queue.length) {
+        for (const g of prereqOf(queue.shift())) {
+          for (const p of g) if (kind.has(p) && !keep.has(p)) { keep.add(p); queue.push(p); }
+        }
+      }
+      for (const code of [...kind.keys()]) if (!keep.has(code)) kind.delete(code);
+    }
 
     // Pull in prerequisites from other groups (and their own prerequisites) when asked.
     if (state.outside) {
