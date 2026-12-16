@@ -1,0 +1,8 @@
+{
+  "name": "su-planner",
+  "private": true,
+  "description": "Course planning for Sabanci University students",
+  "scripts": {
+    "test": "node --test"
+  }
+}

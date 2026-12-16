@@ -144,6 +144,15 @@ your entry year (or the newest year they have, if they didn't exist yet).
   sections as your picks and opens it in Semester times; the card you picked is marked.
 - Semester times links here ("See all 80 at once").
 
+### Course requests (`demand.html`)
+
+- The courses a student plans to take next term, filled from the 4-year plan, and the courses
+  they want but can't take. For each of those the page guesses the reason: not on the schedule,
+  a prerequisite missing from the earlier semesters of the plan, a clash with the planned courses,
+  or else a full section. The student can change the guess.
+- The response holds no name and no student ID. It can be copied or downloaded as .json.
+  The format and the counting are in `js/demand-core.js`.
+
 ### How to use (`help.html`)
 
 - Short steps for every page with real screenshots (`img/help/*.webp`) whose numbered markers match
@@ -222,6 +231,14 @@ are dropped. To re-read only the prerequisites (a few minutes):
 ```
 python tools/build_requirements.py --prereqs-only
 ```
+## Run the tests
+
+```
+npm test
+```
+
+Needs Node 20 or newer, nothing to install. The tests in `tests/` check the timetable search in
+`js/times.js` and the data files. GitHub Actions runs them on every push, see `.github/workflows/test.yml`.
 
 ## Files
 
@@ -229,6 +246,9 @@ python tools/build_requirements.py --prereqs-only
 - `schedules.html`, `js/schedules.js`, `css/schedules.css`: the All timetables page
 - `rooms.html`, `js/rooms.js`, `css/rooms.css`, `data/rooms.js`: the Room availability page
 - `help.html`, `css/help.css`, `img/help/`: the How to use page and its screenshots
+- `demand.html`, `js/demand.js`, `css/demand.css`: the Course requests page
+- `js/demand-core.js`: the course request format, reading and counting, meant to be shared with su-planner-admin
+- `package.json`, `tests/`, `.github/workflows/test.yml`: the tests and the workflow that runs them
 - `tools/bump_version.py`: stamps the pages' CSS/JS/data links with a new `?v=` so browsers
   don't mix old and new files; run it before uploading changed CSS, JS or data
 - `js/times.js`: Fall/Spring class times, the search for every clash-free timetable, and the

@@ -67,7 +67,7 @@ svg.i {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 10px; border: 0; border-radius: 8px;
   background: none; color: #fff; cursor: pointer;
-  font-size: 15px; font-weight: 600;
+  font-size: 15px; font-weight: 600; white-space: nowrap;
 }
 .icon-btn:hover, .action:hover { background: rgba(255, 255, 255, 0.13); }
 .icon-btn:focus-visible, .action:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
@@ -333,6 +333,17 @@ dialog::backdrop { background: rgba(5, 15, 25, 0.55); }
   transform: translate(-50%, 16px); transition: opacity 0.2s, transform 0.2s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Laptop screens: short tab names, so tabs and buttons stay on one line ---------- */
+@media (max-width: 1600px) {
+  .page-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .page-tabs a { padding: 3px 9px 0; }
+  .page-tabs .long { display: none; }
+  .page-tabs .short { display: inline; }
+}
+@media (max-width: 1000px) {
+  .action .label { display: none; }
+}
 
 /* ---------- Small screens: the list slides over the timetable ---------- */
 @media (max-width: 760px) {

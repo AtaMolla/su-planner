@@ -51,6 +51,7 @@
   }
   function occupancy(data) {
     const busy = new Map();
+    busy.late = new Map(); // room -> classes that go on after 19:30, listed under the grid
     for (const c of data.courses) {
       for (const cl of c.classes) {
         for (const s of cl.sections) {
@@ -62,7 +63,12 @@
             const slots = busy.get(room.id);
             for (let k = 0; k < m.duration; k++) {
               const row = m.start + k;
-              if (row >= ROWS) break;
+              if (row >= ROWS) {
+                const list = busy.late.get(room.id) || [];
+                list.push(`${c.code}${cl.type ? ` ${TYPE[cl.type] || cl.type}` : ''} ${DAYS[m.day]} until ${pad(8 + m.start + m.duration)}:30`);
+                busy.late.set(room.id, list);
+                break;
+              }
               const list = slots[m.day * ROWS + row];
               // one entry per course + class type (sections of one course often share a room)
               const same = list.find((x) => x.code === c.code && x.type === cl.type);
@@ -232,7 +238,9 @@
         }
         body += '</tr>';
       }
-      $('#rm-foot').innerHTML = `Busy hours come from the ${esc(t?.name || '')} class schedule. Exams, events and one-off bookings are not shown – for those, check <a href="https://suis.sabanciuniv.edu/HbbmInst/SABANCI_ROOMS.main_request" target="_blank" rel="noopener">SU's room search</a>.`;
+      const late = t?.busy.late.get(room.id) || [];
+      $('#rm-foot').innerHTML = (late.length ? `<b>After 19:30, not on the grid:</b> ${esc(late.join(', '))}.<br>` : '')
+        + `Busy hours come from the ${esc(t?.name || '')} class schedule. Exams, events and one-off bookings are not shown – for those, check <a href="https://suis.sabanciuniv.edu/HbbmInst/SABANCI_ROOMS.main_request" target="_blank" rel="noopener">SU's room search</a>.`;
     } else {
       const list = rooms.filter(matches);
       const filters = [
