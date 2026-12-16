@@ -222,6 +222,14 @@ are dropped. To re-read only the prerequisites (a few minutes):
 ```
 python tools/build_requirements.py --prereqs-only
 ```
+## Run the tests
+
+```
+npm test
+```
+
+Needs Node 20 or newer, nothing to install. The tests in `tests/` check the timetable search in
+`js/times.js` and the data files. GitHub Actions runs them on every push, see `.github/workflows/test.yml`.
 
 ## Files
 
