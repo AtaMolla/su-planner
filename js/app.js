@@ -18,8 +18,6 @@
   const FIRST_HOUR = 8;
   const STORE_KEY = `su-planner:${TERM}`;
   const INTRO_KEY = 'su-planner:intro-seen';
-  const PROGRAM_KEY = 'su-planner:program';
-  const ENTRY_KEY = 'su-planner:entry';
   const INFO_URL = `https://suis.sabanciuniv.edu/prod/bwckschd.p_disp_detail_sched?term_in=${TERM}&crn_in=`;
   const PALETTE = [
     '#2f6fb5', '#8e5a9b', '#c2571a', '#2b8a6e', '#a23b5a', '#5a6acf', '#7a6a2e',
@@ -28,13 +26,11 @@
   ];
 
   // ---------- Helpers ----------
+  // esc, fold and the program helpers come from js/shared.js.
+  const S = window.SUShared;
+  const { esc, fold } = S;
   const $ = (sel) => document.querySelector(sel);
   const pad = (n) => String(n).padStart(2, '0');
-  const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  // Search text ignores spaces, case and accents: "cs201" finds "CS 201", "gul" finds "Gül".
-  const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/ı/g, 'i').replace(/\s+/g, '').toUpperCase();
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const isWeekday = (day) => day >= 0 && day < DAYS.length;
   const isTimed = (m) => m.start >= 0 && isWeekday(m.day);
@@ -46,11 +42,6 @@
       : 'TBA';
     return `${day}${time}${m.place ? ` · ${m.place}` : ''}`;
   }
-
-  // ---------- Programs and their degree requirements (js/shared.js) ----------
-  const {
-    PROGRAMS, REQUIREMENTS, programById, termsFor, requirementsFor, categoryRank, minLabel,
-  } = window.SUShared;
 
   // ---------- Data index ----------
   const courses = DATA.courses.map((c, ci) => {
@@ -236,30 +227,26 @@
   // year: each course sits under the first category (in display order) that counts it.
   // Without one it stays flat.
   function arrangeList() {
-    const req = requirementsFor(state.program, state.entry);
+    const cats = S.sortedCategories(state.program, state.entry);
     const frag = document.createDocumentFragment();
     headings = new Map();
-    if (!req) {
+    if (!cats) {
       groupOfCourse = courses.map(() => 'all');
       frag.append(...entries);
       list.replaceChildren(frag);
       return;
     }
 
-    const cats = req
-      .map((cat, i) => ({ ...cat, i, rank: categoryRank(cat) }))
-      .sort((a, b) => a.rank - b.rank || a.i - b.i);
     const catOf = new Map();
     for (const cat of cats) {
       for (const code of cat.courses) {
-        // Requirement pages sometimes add a letter ("CIP 101N") to a course offered as "CIP 101".
-        for (const key of [code, code.replace(/[A-Z]+$/, '')]) if (!catOf.has(key)) catOf.set(key, cat.id);
+        for (const key of [code, S.baseCode(code)]) if (!catOf.has(key)) catOf.set(key, cat.id);
       }
     }
     groupOfCourse = courses.map((c) => catOf.get(c.code) || (c.grad ? 'grad' : 'other'));
 
     const groups = [
-      ...cats.map((cat) => ({ key: cat.id, title: cat.name, note: minLabel(cat), mine: cat.rank === 0 })),
+      ...cats.map((cat) => ({ key: cat.id, title: cat.name, note: S.minLabel(cat), mine: cat.rank === 0 })),
       { key: 'other', title: 'Other undergraduate courses', note: '' },
       { key: 'grad', title: 'Graduate courses', note: '' },
     ];
@@ -275,16 +262,11 @@
   }
 
   function fillProgramSelects() {
-    const html = '<option value="">Choose your program…</option>'
-      + PROGRAMS.faculties.map((f) => `<optgroup label="${esc(f.name)}">`
-        + f.programs.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
-        + '</optgroup>').join('');
-    for (const sel of document.querySelectorAll('.program-select')) sel.innerHTML = html;
+    for (const sel of document.querySelectorAll('.program-select')) S.fillProgramOptions(sel);
   }
 
   // Tag courses that also count for the picked double major or minors ("Economics DM").
   function applyExtraTags() {
-    const S = window.SUShared;
     const tags = state.program ? S.extraTagsFor(S.extraPrograms(state.entry)) : new Map();
     for (const c of courses) {
       const list = tags.get(c.code) || [];
@@ -292,17 +274,12 @@
         .map((t) => `<span class="xtag" title="Also counts for your ${esc(t.replace(/ DM$/, ' double major'))}">${esc(t)}</span>`).join('');
     }
   }
-
-  // Program and entry year are picked together: a year only counts if that program has
-  // requirements for it, otherwise the newest available year is used.
+  
+  // Program and entry year are picked together; S.resolvePicks checks and saves them.
   function setPicks({ program = state.program, entry = state.entry, scroll = true } = {}) {
-    state.program = programById.has(program) ? program : '';
-    const years = state.program ? termsFor(state.program) : REQUIREMENTS.terms;
-    state.entry = years.some((t) => t.term === entry) ? entry : (years[0]?.term || '');
-    try {
-      localStorage.setItem(PROGRAM_KEY, state.program);
-      localStorage.setItem(ENTRY_KEY, state.entry);
-    } catch { /* not saved */ }
+    const { years, ...picks } = S.resolvePicks(program, entry);
+    state.program = picks.program;
+    state.entry = picks.entry;
 
     for (const sel of document.querySelectorAll('.program-select')) {
       sel.value = state.program;
@@ -314,7 +291,7 @@
       sel.value = state.entry;
     }
     $('#entry-row').hidden = !state.program || !years.length;
-    window.SUShared.mountExtras($('#extras'), state.program, applyExtraTags);
+    S.mountExtras($('#extras'), state.program, applyExtraTags);
 
     arrangeList();
     applyExtraTags();
@@ -772,14 +749,8 @@
   buildDayChips();
   fillProgramSelects();
   bindEvents();
-  let savedProgram = '';
-  let savedEntry = '';
-  try {
-    savedProgram = localStorage.getItem(PROGRAM_KEY) || '';
-    savedEntry = localStorage.getItem(ENTRY_KEY) || '';
-  } catch { savedProgram = ''; }
-  setPicks({ program: savedProgram, entry: savedEntry, scroll: false });
-
+  setPicks({ ...S.readPicks(), scroll: false });
+  
   try {
     if (!localStorage.getItem(INTRO_KEY)) {
       localStorage.setItem(INTRO_KEY, '1');
