@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SU Planner – Course requests</title>
+  <meta name="description" content="Tell the team which courses you plan to take next term and which ones you want but can't take.">
+  <link rel="stylesheet" href="css/style.css?v=202611161518">
+  <link rel="stylesheet" href="css/demand.css?v=202611161518">
+</head>
+<body class="demand-page">
+  <header class="topbar">
+    <h1 class="brand">SU Planner</h1>
+    <nav class="page-tabs" aria-label="Pages">
+      <a href="index.html"><span class="long">Weekly schedule</span><span class="short">Week</span></a>
+      <a href="plan.html"><span class="long">4-year plan</span><span class="short">Plan</span></a>
+      <a href="timetable.html"><span class="long">Semester times</span><span class="short">Times</span></a>
+      <a href="schedules.html"><span class="long">All timetables</span><span class="short">All</span></a>
+      <a href="prereq.html"><span class="long">Prerequisites</span><span class="short">Prereqs</span></a>
+      <a href="rooms.html"><span class="long">Room availability</span><span class="short">Rooms</span></a>
+      <a href="demand.html" aria-current="page"><span class="long">Course requests</span><span class="short">Requests</span></a>
+      <a href="help.html"><span class="long">How to use</span><span class="short">Help</span></a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <article class="req">
+      <header class="req-head">
+        <h2>Course requests for <span id="term-name"></span></h2>
+        <p>List the courses you plan to take next term and the ones you want but can't take. Your response has no name or student ID in it.</p>
+        <div class="req-picks">
+          <label><span>Your program</span><select id="program" class="program-select" aria-label="Your program"></select></label>
+          <label><span>Year you started</span><select id="entry" aria-label="Year you started"></select></label>
+        </div>
+      </header>
+
+      <section class="req-box" aria-labelledby="planned-title">
+        <div class="req-box-head">
+          <h3 id="planned-title">Courses you plan to take</h3>
+          <button id="fill-btn" class="btn" type="button">Fill from my 4-year plan</button>
+        </div>
+        <p id="plan-note" class="req-lead"></p>
+        <form id="planned-form" class="add-row">
+          <input id="planned-input" list="course-codes" placeholder="Course code, e.g. CS 301" autocomplete="off" spellcheck="false" aria-label="Course you plan to take">
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        <ul id="planned-list" class="req-list"></ul>
+      </section>
+
+      <section class="req-box" aria-labelledby="blocked-title">
+        <div class="req-box-head">
+          <h3 id="blocked-title">Courses you want but can't take</h3>
+        </div>
+        <p class="req-lead">The reason is guessed from the schedule and your plan. Change it if it is wrong.</p>
+        <form id="blocked-form" class="add-row">
+          <input id="blocked-input" list="course-codes" placeholder="Course code, e.g. CS 412" autocomplete="off" spellcheck="false" aria-label="Course you want but can't take">
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        <ul id="blocked-list" class="req-list"></ul>
+      </section>
+
+      <section class="req-box" aria-labelledby="out-title">
+        <div class="req-box-head">
+          <h3 id="out-title">Your response</h3>
+          <div class="req-btns">
+            <button id="copy-btn" class="btn" type="button">Copy</button>
+            <button id="download-btn" class="btn primary" type="button">Download .json</button>
+          </div>
+        </div>
+        <p class="req-lead">This is all that your response holds.</p>
+        <pre id="output" class="req-out"></pre>
+      </section>
+    </article>
+  </main>
+
+  <datalist id="course-codes"></datalist>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data/courses.js?v=202611161518"></script>
+  <script src="data/schedule-202602.js?v=202611161518"></script>
+  <script src="data/requirements.js?v=202611161518"></script>
+  <script src="js/programs.js?v=202611161518"></script>
+  <script src="js/shared.js?v=202611161518"></script>
+  <script src="js/times.js?v=202611161518"></script>
+  <script src="js/demand-core.js?v=202611161518"></script>
+  <script src="js/demand.js?v=202611161518"></script>
+</body>
+</html>
