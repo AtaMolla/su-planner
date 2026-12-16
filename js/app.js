@@ -72,15 +72,16 @@
             day: m.day, start: m.start, dur: m.duration, place: DATA.places[m.place] || '',
           }));
           const slots = [];
+          const late = []; // hours after 19:30: not on the grid, listed under it
           for (const m of meetings) {
             if (!isTimed(m)) continue;
-            for (let k = 0; k < m.dur && m.start + k < SLOTS; k++) slots.push([m.day, m.start + k]);
+            for (let k = 0; k < m.dur; k++) (m.start + k < SLOTS ? slots : late).push([m.day, m.start + k]);
           }
           return {
             crn: String(s.crn), group: s.group, ci, gi, instructor,
             instructorSearch: fold(instructor),
             label: `${key}${cl.type} - ${s.group}`,
-            meetings, slots,
+            meetings, slots, late,
           };
         }),
       })),
@@ -450,10 +451,22 @@
       }
     }
 
+    // Classes after 19:30 are rare, so the grid stays short. A clash in those hours still counts.
+    const lateAt = new Map();
+    const lateText = [];
+    for (const s of placedSections()) {
+      for (const [d, t] of s.late) lateAt.set(`${d}:${t}`, (lateAt.get(`${d}:${t}`) || 0) + 1);
+      for (const m of s.meetings) {
+        if (isTimed(m) && m.start + m.dur > SLOTS) lateText.push(`${s.label} ${DAYS[m.day]} until ${pad(FIRST_HOUR + m.start + m.dur)}:30`);
+      }
+    }
+    for (const n of lateAt.values()) if (n > 1) clashHours++;
+
     const placedCourses = [...state.picks.keys()].filter(isPlaced).length;
     summaryText.innerHTML = placedCourses
       ? `${plural(placedCourses, 'course')} · ${plural(placedSections().length, 'CRN')}`
         + (clashHours ? ` · <span class="bad">${plural(clashHours, 'clashing hour')}</span>` : '')
+        + (lateText.length ? ` · After 19:30, not on the grid: ${esc(lateText.join(', '))}` : '')
         + (unscheduled.length ? ' · No fixed time:' : '')
       : 'Pick a course from the list to start.';
     tbaChips.innerHTML = unscheduled.map((s) => chipHtml(s)).join('');
